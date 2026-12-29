@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>義消分隊簽到退與協勤統計系統</title>
+  <!-- 載入 Google model-viewer 3D 模型檢視元件 -->
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: "Microsoft JhengHei", sans-serif; background: #f0f2f5; margin: 0; padding: 16px; color: #222; }
+    .card { max-width: 1080px; margin: 0 auto 16px; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
+    h2 { margin-top: 0; color: #b71c1c; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    h3 { margin-top: 0; color: #333; font-size: 18px; }
+    input { width: 100%; padding: 12px; margin: 8px 0; border-radius: 8px; border: 1px solid #ccc; font-size: 16px; }
+    button { padding: 12px 16px; border-radius: 8px; border: none; color: #fff; font-weight: bold; cursor: pointer; font-size: 16px; transition: opacity 0.2s; }
+    button:hover { opacity: 0.9; }
+    button:disabled { background: #9e9e9e !important; cursor: not-allowed; opacity: 0.65; }
+    .btn-login { background: #b71c1c; width: 100%; margin-top: 8px; }
+    .btn-logout { background: #616161; font-size: 14px; padding: 8px 14px; }
+    .btn-refresh { background: #1565c0; font-size: 13px; padding: 6px 12px; }
+    .punch-group { display: flex; gap: 12px; margin: 16px 0; }
+    .btn-in { background: #2e7d32; flex: 1; font-size: 18px; padding: 16px; }
+    .btn-out { background: #d84315; flex: 1; font-size: 18px; padding: 16px; }
+
+    /* 3D 消防分隊模型展示框（加高以完整容納整棟 4 層樓廳舍與國旗） */
+    .station-3d-wrap {
+      width: 100%;
+      height: 320px;
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 14px;
+      background: linear-gradient(180deg, #e8eaed 0%, #f5f5f3 75%, #e0dcd5 100%);
+      border: 1px solid #cfd8dc;
+      position: relative;
+    }
+    model-viewer {
+      width: 100%;
+      height: 100%;
+      display: block;
+      --poster-color: transparent;
+    }
+    .model-status-msg {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(38, 50, 56, 0.85);
+      color: #fff;
+      font-size: 13px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      text-align: center;
+      max-width: 88%;
+      line-height: 1.5;
+      z-index: 5;
+    }
+    .view-controls {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.92);
+      padding: 4px 6px;
+      border-radius: 20px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+      z-index: 4;
+      flex-wrap: nowrap;
+      max-width: 96%;
+    }
+    .view-btn {
+      background: transparent;
+      color: #37474f;
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 14px;
+      font-weight: bold;
+      white-space: nowrap;
+    }
+    .view-btn.active {
+      background: #263238;
+      color: #fff;
+    }
+
+    /* 系統即時日期與時間顯示列 */
+    .sys-clock-bar {
+      background: #263238;
+      color: #ffffff;
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 15px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 自動同步狀態列 */
+    .sync-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: #f8f9fa;
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+      padding: 8px 14px;
+      margin-top: 10px;
+      font-size: 13px;
+      color: #555;
+    }
+    .sync-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .sync-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #2e7d32;
+      display: inline-block;
+    }
+    .sync-dot.syncing {
+      background: #ef6c00;
+      animation: pulse 1s infinite;
+    }
+
+    /* 個人協勤中即時狀態卡片 */
+    .active-duty-box {
+      background: linear-gradient(135deg, #e8f5e9 0%, #c8e6c9 100%);
+      border: 2px solid #2e7d32;
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin: 16px 0;
+      color: #1b5e20;
+    }
+    .duty-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 18px;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+    .pulse-dot {
+      width: 12px;
+      height: 12px;
+      background-color: #2e7d32;
+      border-radius: 50%;
+      display: inline-block;
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(46, 125, 50, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(46, 125, 50, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(46, 125, 50, 0); }
+    }
+    .live-timer {
+      font-size: 26px;
+      font-weight: bold;
+      color: #0d3b12;
+      margin: 6px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .live-hours-sub { font-size: 15px; color: #2e7d32; font-weight: bold; }
+
+    /* 幹部專屬：全隊目前協勤中人員總覽 */
+    .leader-panel {
+      background: #f1f8e9;
+      border: 1px solid #81c784;
+      border-radius: 10px;
+      padding: 16px;
+      margin: 16px 0;
+    }
+    .leader-panel-title {
+      font-weight: bold;
+      color: #1b5e20;
+      font-size: 16px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .active-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 10px;
+    }
+    .active-member-card {
+      background: #fff;
+      border-left: 4px solid #2e7d32;
+      border-radius: 6px;
+      padding: 10px 12px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+      font-size: 14px;
+    }
+    .member-live-time {
+      font-weight: bold;
+      color: #2e7d32;
+      font-size: 15px;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .alert { padding: 14px; border-radius: 8px; margin: 10px 0; font-size: 14px; line-height: 1.6; }
+    .alert-warn { background: #fff3e0; border-left: 5px solid #ef6c00; color: #e65100; }
+    .alert-ok { background: #e8f5e9; border-left: 5px solid #2e7d32; color: #1b5e20; }
+    .table-wrap { overflow-x: auto; margin-top: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { border: 1px solid #ddd; padding: 10px 8px; text-align: center; white-space: nowrap; }
+    th { background: #b71c1c; color: #fff; }
+    tr:nth-child(even) { background: #fafafa; }
+    .badge-ok { background: #e8f5e9; color: #2e7d32; padding: 4px 8px; border-radius: 4px; font-weight: bold; }
+    .badge-warn { background: #ffebee; color: #c62828; padding: 4px 8px; border-radius: 4px; font-weight: bold; }
+    .badge-duty { background: #2e7d32; color: #fff; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-variant-numeric: tabular-nums; }
+    .badge-off { background: #eeeeee; color: #616161; padding: 4px 8px; border-radius: 4px; }
+    .hidden { display: none; }
+    #loadingBar { text-align: center; color: #b71c1c; font-weight: bold; font-size: 14px; margin: 8px 0; }
+  </style>
+</head>
+<body>
+
+  <!-- 登入畫面（含完整 3D 中華分隊廳舍模型與視角切換） -->
+  <div id="loginBox" class="card" style="max-width: 480px; margin-top: 20px;">
+    <h2>義消分隊協勤簽到退系統</h2>
+
+    <div class="station-3d-wrap">
+      <div id="modelStatusMsg" class="model-status-msg">3D 分隊模型載入中...</div>
+      <model-viewer
+        id="stationViewer"
+        src="./fire-station.glb"
+        alt="高雄市政府消防局中華分隊 3D 模型"
+        camera-controls
+        camera-target="auto auto auto"
+        camera-orbit="0deg 84deg 105%"
+        field-of-view="36deg"
+        min-camera-orbit="auto 15deg auto"
+        max-camera-orbit="auto 92deg auto"
+        shadow-intensity="0.8"
+        exposure="1.05"
+        interaction-prompt="none">
+      </model-viewer>
+      <div class="view-controls">
+        <button type="button" class="view-btn active" onclick="setStationView('front', this)">正面</button>
+        <button type="button" class="view-btn" onclick="setStationView('bays', this)">一樓車列</button>
+        <button type="button" class="view-btn" onclick="setStationView('angle', this)">斜視</button>
+        <button type="button" class="view-btn" onclick="setStationView('roof', this)">屋頂</button>
+        <button type="button" class="view-btn" onclick="setStationView('back', this)">背面</button>
+      </div>
+    </div>
+
+    <div class="sys-clock-bar">
+      <span>系統日期時間</span>
+      <span class="sysClockDisplay">--</span>
+    </div>
+    <input type="text" id="account" placeholder="請輸入帳號（例如：A01）" autocomplete="username">
+    <input type="password" id="password" placeholder="請輸入密碼" autocomplete="current-password" onkeydown="if(event.key==='Enter') login()">
+    <button id="loginBtn" class="btn-login" onclick="login()">登入系統</button>
+    <div id="loginLoading" class="hidden" style="text-align:center; color:#666; font-size:14px; margin-top:10px;">驗證與載入中...</div>
+  </div>
+
+  <!-- 主操作與統計畫面 -->
+  <div id="mainBox" class="card hidden">
+    <h2>
+      <span id="welcomeTitle">歡迎</span>
+      <button class="btn-logout" onclick="logout()">登出 / 切換人員</button>
+    </h2>
+    <div class="sys-clock-bar">
+      <span>目前系統日期及時間</span>
+      <span class="sysClockDisplay">--</span>
+    </div>
+    <div style="color: #555; font-size: 14px;" id="userMeta"></div>
+
+    <!-- 每 30 秒自動同步狀態列 -->
+    <div class="sync-bar">
+      <span class="sync-indicator">
+        <span id="syncDot" class="sync-dot"></span>
+        <span id="syncStatusText">每 30 秒自動同步｜尚未同步</span>
+      </span>
+      <button id="btnManualSync" class="btn-refresh" onclick="silentRefresh(true)">立即同步</button>
+    </div>
+
+    <!-- 個人協勤中即時狀態顯示區 -->
+    <div id="activeDutyBox" class="active-duty-box hidden">
+      <div class="duty-header">
+        <span class="pulse-dot"></span>
+        <span>狀態：您目前正在協勤中</span>
+      </div>
+      <div style="font-size: 14px;">簽到時間：<span id="checkInTimeText">--</span></div>
+      <div class="live-timer">已協勤：<span id="liveDurationText">00 小時 00 分 00 秒</span></div>
+      <div class="live-hours-sub">即時折算時數：<span id="liveDecimalHours">0.00</span> 小時</div>
+    </div>
+
+    <div class="punch-group">
+      <button id="btnIn" class="btn-in" onclick="punch('checkin')">協勤簽到</button>
+      <button id="btnOut" class="btn-out" onclick="punch('checkout')">協勤簽退</button>
+    </div>
+
+    <div id="loadingBar" class="hidden">雲端處理中...</div>
+
+    <!-- 幹部專屬：全隊目前協勤中人員總覽 -->
+    <div id="leaderActivePanel" class="leader-panel hidden">
+      <div class="leader-panel-title">
+        <span class="pulse-dot"></span>
+        <span id="leaderActiveTitle">目前全隊協勤中人員（0 人）</span>
+      </div>
+      <div id="leaderActiveList" class="active-grid"></div>
+    </div>
+
+    <hr style="margin: 20px 0; border: 0; border-top: 1px solid #eee;">
+    <h3><span id="statsSectionTitle">協勤時數與補助資格檢核</span>（<span id="currentYearLabel"></span> 年度）</h3>
+    <div id="ruleNotice"></div>
+
+    <div class="table-wrap" id="tableContainer"></div>
+  </div>
+
+  <script>
+    const API_URL = "https://script.google.com/macros/s/AKfycbxIxOktdajumE-BCelIurDqmKHFoOB0VnSedgK6Y96rdVzGvBKuYI4GFI69d8yvp7EXKw/exec";
+    const LEADER_ROLES = ["分隊長", "副分隊長", "小隊長", "副小隊長", "管理員"];
+    const AUTO_REFRESH_MS = 30000;
+
+    let currentUser = null;
+    let currentPassword = "";
+    let globalTimerInterval = null;
+    let autoRefreshInterval = null;
+    let activeCheckInDate = null;
+    let currentDashboardRows = [];
+    let isBusy = false;
+
+    // 3D 模型載入狀態與 5 視角切換控制
+    window.addEventListener("DOMContentLoaded", () => {
+      startGlobalLiveClock();
+      const viewer = document.getElementById("stationViewer");
+      const msgBox = document.getElementById("modelStatusMsg");
+
+      if (window.location.protocol === "file:") {
+        msgBox.innerHTML = "本機直接雙擊開啟會被瀏覽器安全政策擋住 3D 模型<br>請上傳至 <b>GitHub Pages</b>（與 fire-station.glb 同資料夾）即可完整顯示";
+      }
+
+      if (viewer) {
+        viewer.addEventListener("load", () => {
+          msgBox.classList.add("hidden");
+        });
+        viewer.addEventListener("error", () => {
+          msgBox.classList.remove("hidden");
+          msgBox.innerHTML = "找不到 <b>fire-station.glb</b><br>請確認已將模型檔上傳至與 index.html 相同的資料夾";
+        });
+      }
+    });
+
+    function setStationView(preset, btnEl) {
+      const viewer = document.getElementById("stationViewer");
+      if (!viewer) return;
+
+      document.querySelectorAll(".view-btn").forEach(b => b.classList.remove("active"));
+      if (btnEl) btnEl.classList.add("active");
+
+      const presets = {
+        front: { target: "auto auto auto", orbit: "0deg 84deg 105%" },
+        bays:  { target: "-1m 2.5m 5.5m",  orbit: "0deg 86deg 52%" },
+        angle: { target: "auto auto auto", orbit: "35deg 72deg 112%" },
+        roof:  { target: "0m 25m 0m",      orbit: "15deg 45deg 75%" },
+        back:  { target: "auto auto auto", orbit: "180deg 82deg 108%" }
+      };
+      const cfg = presets[preset] || presets.front;
+      viewer.cameraTarget = cfg.target;
+      viewer.cameraOrbit = cfg.orbit;
+    }
+
+    function isLeader(role) {
+      return LEADER_ROLES.includes(String(role || "").trim());
+    }
+
+    function formatSystemDateTime(now) {
+      const weeks = ["日", "一", "二", "三", "四", "五", "六"];
+      const pad = n => String(n).padStart(2, "0");
+      const y = now.getFullYear();
+      const m = pad(now.getMonth() + 1);
+      const d = pad(now.getDate());
+      const w = weeks[now.getDay()];
+      const hh = pad(now.getHours());
+      const mm = pad(now.getMinutes());
+      const ss = pad(now.getSeconds());
+      return `${y}/${m}/${d} (週${w}) ${hh}:${mm}:${ss}`;
+    }
+
+    function setLoading(isLoading) {
+      isBusy = isLoading;
+      document.getElementById("loadingBar").classList.toggle("hidden", !isLoading);
+      document.getElementById("loginLoading").classList.toggle("hidden", !isLoading);
+      document.getElementById("loginBtn").disabled = isLoading;
+      if (isLoading) {
+        document.getElementById("btnIn").disabled = true;
+        document.getElementById("btnOut").disabled = true;
+      } else {
+        updatePunchButtons();
+      }
+    }
+
+    function updatePunchButtons() {
+      const isOnDuty = Boolean(activeCheckInDate);
+      document.getElementById("btnIn").disabled = isOnDuty;
+      document.getElementById("btnOut").disabled = !isOnDuty;
+    }
+
+    function updateSyncTimestamp(statusLabel) {
+      const nowStr = new Date().toLocaleTimeString("zh-TW", { hour12: false });
+      document.getElementById("syncStatusText").innerText = statusLabel || `每 30 秒自動同步｜上次更新：${nowStr}`;
+    }
+
+    function formatElapsed(startDate, now) {
+      const diffMs = Math.max(0, now - startDate);
+      const totalSeconds = Math.floor(diffMs / 1000);
+      const hrs = Math.floor(totalSeconds / 3600);
+      const mins = Math.floor((totalSeconds % 3600) / 60);
+      const secs = totalSeconds % 60;
+      const pad = n => String(n).padStart(2, "0");
+      const decimalHours = (Math.round((diffMs / (1000 * 60 * 60)) * 100) / 100).toFixed(2);
+      return {
+        hms: `${pad(hrs)}:${pad(mins)}:${pad(secs)}`,
+        fullText: `${pad(hrs)} 小時 ${pad(mins)} 分 ${pad(secs)} 秒`,
+        decimal: decimalHours
+      };
+    }
+
+    function startGlobalLiveClock() {
+      if (globalTimerInterval) clearInterval(globalTimerInterval);
+
+      function tick() {
+        const now = new Date();
+        const sysText = formatSystemDateTime(now);
+        document.querySelectorAll(".sysClockDisplay").forEach(el => {
+          el.innerText = sysText;
+        });
+
+        const yearLabel = document.getElementById("currentYearLabel");
+        if (yearLabel && !yearLabel.dataset.serverLocked) {
+          yearLabel.innerText = now.getFullYear();
+        }
+
+        if (activeCheckInDate) {
+          const t = formatElapsed(activeCheckInDate, now);
+          document.getElementById("liveDurationText").innerText = t.fullText;
+          document.getElementById("liveDecimalHours").innerText = t.decimal;
+        }
+
+        document.querySelectorAll("[data-checkin]").forEach(el => {
+          const iso = el.getAttribute("data-checkin");
+          if (!iso) return;
+          const t = formatElapsed(new Date(iso), now);
+          const mode = el.getAttribute("data-mode");
+          if (mode === "card") {
+            el.innerText = `已協勤 ${t.hms}（${t.decimal} 小時）`;
+          } else {
+            el.innerText = `協勤中 ${t.hms} (${t.decimal}H)`;
+          }
+        });
+      }
+
+      tick();
+      globalTimerInterval = setInterval(tick, 1000);
+    }
+
+    function startAutoRefresh() {
+      stopAutoRefresh();
+      autoRefreshInterval = setInterval(() => {
+        if (!document.hidden && currentUser) {
+          silentRefresh(false);
+        }
+      }, AUTO_REFRESH_MS);
+    }
+
+    function stopAutoRefresh() {
+      if (autoRefreshInterval) {
+        clearInterval(autoRefreshInterval);
+        autoRefreshInterval = null;
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && currentUser) {
+        silentRefresh(false);
+      }
+    });
+
+    async function silentRefresh(isManual) {
+      if (!currentUser || isBusy) return;
+
+      const dot = document.getElementById("syncDot");
+      const manualBtn = document.getElementById("btnManualSync");
+      dot.classList.add("syncing");
+      manualBtn.disabled = true;
+      document.getElementById("syncStatusText").innerText = isManual ? "手動同步中..." : "背景自動同步中...";
+
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          body: JSON.stringify({
+            action: "login",
+            account: currentUser.account,
+            password: currentPassword
+          })
+        });
+        const data = await res.json();
+        if (data.status === "success" && currentUser) {
+          renderDashboard(data);
+          updateSyncTimestamp();
+        } else {
+          updateSyncTimestamp("每 30 秒自動同步｜本次更新略過（稍後重試）");
+        }
+      } catch (err) {
+        updateSyncTimestamp("每 30 秒自動同步｜網路連線不穩（稍後重試）");
+      } finally {
+        dot.classList.remove("syncing");
+        manualBtn.disabled = false;
+      }
+    }
+
+    async function callApi(payload) {
+      setLoading(true);
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        return await res.json();
+      } catch (err) {
+        return { status: "error", message: "連線失敗，請檢查網路連線或確認 Apps Script 是否已部署為「新版本」。" };
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function login() {
+      const account = document.getElementById("account").value.trim();
+      const password = document.getElementById("password").value.trim();
+      if (!account || !password) {
+        alert("請輸入帳號與密碼！");
+        return;
+      }
+
+      const res = await callApi({
+        action: "login",
+        account,
+        password
+      });
+
+      if (res.status === "success") {
+        currentUser = res.user;
+        currentPassword = password;
+        const canViewAll = res.isLeader || isLeader(currentUser.role);
+        document.getElementById("loginBox").classList.add("hidden");
+        document.getElementById("mainBox").classList.remove("hidden");
+        document.getElementById("welcomeTitle").innerText = `${currentUser.name}（${currentUser.role}）`;
+        document.getElementById("userMeta").innerText = `帳號：${currentUser.account} ｜ 入隊年月：${currentUser.joinYearMonth || "未設定"}${canViewAll ? " ｜ 權限：幹部全隊檢視" : ""}`;
+        document.getElementById("statsSectionTitle").innerText = canViewAll ? "全隊協勤時數與補助資格檢核" : "個人協勤時數與補助資格檢核";
+
+        renderDashboard(res);
+        updateSyncTimestamp();
+        startAutoRefresh();
+      } else {
+        alert(res.message);
+      }
+    }
+
+    function logout() {
+      stopAutoRefresh();
+      activeCheckInDate = null;
+      currentUser = null;
+      currentPassword = "";
+      document.getElementById("account").value = "";
+      document.getElementById("password").value = "";
+      document.getElementById("activeDutyBox").classList.add("hidden");
+      document.getElementById("leaderActivePanel").classList.add("hidden");
+      document.getElementById("mainBox").classList.add("hidden");
+      document.getElementById("loginBox").classList.remove("hidden");
+    }
+
+    async function punch(type) {
+      const res = await callApi({
+        action: type,
+        account: currentUser.account,
+        name: currentUser.name,
+        role: currentUser.role
+      });
+
+      if (res.status === "success") {
+        renderDashboard(res);
+        updateSyncTimestamp();
+        alert(res.message);
+      } else {
+        alert(res.message);
+      }
+    }
+
+    function renderDashboard(res) {
+      currentDashboardRows = res.data || [];
+      const canViewAll = res.isLeader || isLeader(currentUser.role);
+      const activeYear = res.systemYear || new Date().getFullYear();
+      document.getElementById("currentYearLabel").innerText = activeYear;
+
+      if (res.activeSession && res.activeSession.checkInTime) {
+        activeCheckInDate = new Date(res.activeSession.checkInTime);
+        document.getElementById("activeDutyBox").classList.remove("hidden");
+        document.getElementById("checkInTimeText").innerText = res.activeSession.checkInDisplay;
+      } else {
+        activeCheckInDate = null;
+        document.getElementById("activeDutyBox").classList.add("hidden");
+      }
+      updatePunchButtons();
+
+      const leaderPanel = document.getElementById("leaderActivePanel");
+      if (canViewAll) {
+        leaderPanel.classList.remove("hidden");
+        const activeList = res.allActiveSessions || [];
+        document.getElementById("leaderActiveTitle").innerText = `目前全隊協勤中人員（${activeList.length} 人）`;
+        if (activeList.length === 0) {
+          document.getElementById("leaderActiveList").innerHTML = `<div style="color:#555; font-size:14px;">目前無人員在線協勤中</div>`;
+        } else {
+          document.getElementById("leaderActiveList").innerHTML = activeList.map(item => `
+            <div class="active-member-card">
+              <div><b>${item.name}</b>（${item.role}）</div>
+              <div style="color:#666; font-size:12px; margin-top:2px;">簽到：${item.checkInDisplay}</div>
+              <div class="member-live-time" data-checkin="${item.checkInTime}" data-mode="card">計算中...</div>
+            </div>
+          `).join("");
+        }
+      } else {
+        leaderPanel.classList.add("hidden");
+      }
+
+      const self = currentDashboardRows.find(d => d.account === currentUser.account) || currentDashboardRows[0];
+      if (self) {
+        const makeupText = self.makeupNeeded > 0
+          ? `上月不足 4 小時，本月需補滿 <b>${self.makeupNeeded}</b> 小時（本月應達 <b>${self.currentRequired}</b> 小時）。`
+          : `上月已達基本 4 小時標準，本月基本最低時數為 <b>4</b> 小時。`;
+
+        const isGearOk = self.isNewRecruit || self.avgHours >= 12;
+
+        document.getElementById("ruleNotice").innerHTML = `
+          <div class="alert ${self.makeupNeeded > 0 ? 'alert-warn' : 'alert-ok'}">
+            <strong>【第一條：每月基本 4 小時檢核】</strong><br>
+            您的本月累計：<b>${self.thisMonthHours}</b> 小時｜${makeupText}
+          </div>
+          <div class="alert ${isGearOk ? 'alert-ok' : 'alert-warn'}">
+            <strong>【第七條：年度裝備補助資格檢核】</strong>（入隊年月：${self.joinYearMonth}）<br>
+            您的本年度月平均：<b>${self.avgHours}</b> 小時｜狀態：<b>${self.gearStatus}</b>
+          </div>
+        `;
+      }
+
+      let html = `<table><thead><tr>
+        <th>職別</th><th>姓名</th><th>目前狀態</th><th>入隊年月</th>
+        ${Array.from({length: 12}, (_, i) => `<th>${i + 1}月</th>`).join("")}
+        <th>年度總時數</th><th>月平均時數</th><th>裝備補助資格檢核</th>
+      </tr></thead><tbody>`;
+
+      currentDashboardRows.forEach(row => {
+        const isGearOk = row.isNewRecruit || row.avgHours >= 12;
+        const statusCell = row.activeSession
+          ? `<span class="badge-duty" data-checkin="${row.activeSession.checkInTime}" data-mode="table">協勤中...</span>`
+          : `<span class="badge-off">未協勤</span>`;
+
+        html += `<tr>
+          <td>${row.role}</td>
+          <td><b>${row.name}</b></td>
+          <td>${statusCell}</td>
+          <td>${row.joinYearMonth}</td>
+          ${row.months.map(m => `<td style="color:${m > 0 && m < 4 ? '#d84315' : '#222'}">${m}</td>`).join("")}
+          <td><b>${row.totalHours}</b></td>
+          <td><b>${row.avgHours}</b></td>
+          <td><span class="${isGearOk ? 'badge-ok' : 'badge-warn'}">${row.gearStatus}</span></td>
+        </tr>`;
+      });
+
+      html += `</tbody></table>`;
+      document.getElementById("tableContainer").innerHTML = html;
+
+      startGlobalLiveClock();
+    }
+  </script>
+</body>
+</html>
